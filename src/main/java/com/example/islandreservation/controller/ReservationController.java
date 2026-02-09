@@ -8,11 +8,11 @@ import com.example.islandreservation.model.GetReservationResponse;
 import com.example.islandreservation.model.UpdateReservationRequest;
 import com.example.islandreservation.service.ReservationService;
 import com.example.islandreservation.utils.RequestValidator;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -63,7 +63,7 @@ public class ReservationController {
      * @throws AlreadyReservedDateException if requested dates are already reserved
      */
     @PostMapping(value = "/v1/reservation")
-    public ResponseEntity<String> createReservation(@RequestBody @Validated final CreateReservationRequest createReservationRequest) {
+    public ResponseEntity<String> createReservation(@RequestBody @Valid final CreateReservationRequest createReservationRequest) {
         // TODO Use Aspect for validation
         RequestValidator.validateCreateReservationRequest(createReservationRequest);
 
@@ -91,7 +91,7 @@ public class ReservationController {
      */
     @PatchMapping(value = "/v1/reservation/{id}")
     public ResponseEntity<String> updateReservation(@PathVariable(value = "id") String reservationId,
-                                                    @RequestBody @Validated UpdateReservationRequest updateReservationRequest) {
+                                                    @RequestBody @Valid UpdateReservationRequest updateReservationRequest) {
         RequestValidator.validateUpdateReservationRequest(updateReservationRequest);
         return ResponseEntity.ok(reservationService.updateReservation(reservationId, updateReservationRequest));
     }

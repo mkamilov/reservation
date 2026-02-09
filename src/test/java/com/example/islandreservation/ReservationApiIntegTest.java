@@ -3,7 +3,7 @@ package com.example.islandreservation;
 import com.example.islandreservation.model.CreateReservationRequest;
 import com.example.islandreservation.model.GetReservationResponse;
 import com.example.islandreservation.model.UpdateReservationRequest;
-import org.junit.Before;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,7 +32,7 @@ public class ReservationApiIntegTest {
     @Autowired
     private TestRestTemplate template;
 
-    @Before
+    @BeforeEach
     public void setup() {
         template.getRestTemplate().setRequestFactory(new HttpComponentsClientHttpRequestFactory());
     }
@@ -53,16 +53,17 @@ public class ReservationApiIntegTest {
 
     @Test
     public void getAvailabilityReturnsAvailabilityForGivenDate() {
-        getAndAssertAvailability(LocalDate.parse("2022-03-12"), LocalDate.parse("2022-03-13"));
+        LocalDate arrivalDate = tomorrow();
+        LocalDate departureDate = arrivalDate.plusDays(1);
+        getAndAssertAvailability(arrivalDate, departureDate);
     }
 
     @Test
     public void createReservationRequestMakesDateUnavailable() {
-        final String arrivalDate = "2021-03-12";
-        final String departureDate = "2021-03-14";
+        final String arrivalDate = tomorrow().toString();
+        final String departureDate = tomorrow().plusDays(2).toString();
         createAndAssertReservation("johnsmith@mail.com", arrivalDate, departureDate);
 
-        // Only 1 day is available
         ResponseEntity<List> getAvailabilityResponse = template.getForEntity(String.format(
                 "/v1/reservation/availability?arrivalDate=%s&departureDate=%s", arrivalDate, departureDate), List.class);
         assertThat(getAvailabilityResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -71,8 +72,9 @@ public class ReservationApiIntegTest {
 
     @Test
     public void createReservationRequestThrowsExceptionWhenDatesAreInvalid() {
+        LocalDate arrivalDate = tomorrow();
         CreateReservationRequest createReservationRequest = new CreateReservationRequest("John Smith", "johnsmith@mail.com",
-                LocalDate.parse("2021-01-12"), LocalDate.parse("2021-01-16"));
+                arrivalDate, arrivalDate.plusDays(4));
         ResponseEntity<String> createReservationResponse = template.postForEntity("/v1/reservation", createReservationRequest, String.class);
 
         assertThat(createReservationResponse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -80,16 +82,28 @@ public class ReservationApiIntegTest {
     }
 
     @Test
-    public void createReservationRequestThrowsExceptionWhenDatesAreUnavailable() {
+    public void createReservationRequestThrowsExceptionWhenArrivalDateIsOutsideAllowedWindow() {
         CreateReservationRequest createReservationRequest = new CreateReservationRequest("John Smith", "johnsmith@mail.com",
-                LocalDate.parse("2021-02-12"), LocalDate.parse("2021-02-15"));
+                LocalDate.now(), LocalDate.now().plusDays(1));
+        ResponseEntity<String> createReservationResponse = template.postForEntity("/v1/reservation", createReservationRequest, String.class);
+
+        assertThat(createReservationResponse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(createReservationResponse.getBody()).contains("tomorrow");
+    }
+
+    @Test
+    public void createReservationRequestThrowsExceptionWhenDatesAreUnavailable() {
+        LocalDate arrivalDate = tomorrow().plusDays(3);
+        LocalDate departureDate = arrivalDate.plusDays(3);
+        CreateReservationRequest createReservationRequest = new CreateReservationRequest("John Smith", "johnsmith@mail.com",
+                arrivalDate, departureDate);
         ResponseEntity<String> createReservationResponse = template.postForEntity("/v1/reservation", createReservationRequest, String.class);
 
         assertThat(createReservationResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(createReservationResponse.getBody()).isNotEmpty();
 
         CreateReservationRequest createReservationRequest2 = new CreateReservationRequest("Michael Jonson", "michael@mail.com",
-                LocalDate.parse("2021-02-12"), LocalDate.parse("2021-02-13"));
+                arrivalDate.plusDays(1), arrivalDate.plusDays(2));
         ResponseEntity<String> createReservationResponse2 = template.postForEntity("/v1/reservation", createReservationRequest2, String.class);
 
         assertThat(createReservationResponse2.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
@@ -97,10 +111,19 @@ public class ReservationApiIntegTest {
     }
 
     @Test
+    public void createReservationRequestThrowsExceptionWhenEmailIsInvalid() {
+        CreateReservationRequest createReservationRequest = new CreateReservationRequest("John Smith", "not-an-email",
+                tomorrow(), tomorrow().plusDays(1));
+        ResponseEntity<String> createReservationResponse = template.postForEntity("/v1/reservation", createReservationRequest, String.class);
+
+        assertThat(createReservationResponse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
     public void getNewlyCreatedReservation() {
         final String email = "johnsmith@mail.com";
-        final String arrivalDate = "2021-04-12";
-        final String departureDate = "2021-04-13";
+        final String arrivalDate = tomorrow().plusDays(6).toString();
+        final String departureDate = tomorrow().plusDays(7).toString();
         String reservationId = createAndAssertReservation(email, arrivalDate, departureDate);
         getAndAssertReservation(reservationId, email, arrivalDate, departureDate);
     }
@@ -108,33 +131,51 @@ public class ReservationApiIntegTest {
     @Test
     public void updateCreatedReservation() {
         final String email = "johnsmith@mail.com";
-        final String arrivalDate = "2021-05-12";
-        final String departureDate = "2021-05-14";
-        String reservationId = createAndAssertReservation(email, arrivalDate, departureDate);
+        LocalDate arrivalDate = tomorrow().plusDays(8);
+        LocalDate departureDate = arrivalDate.plusDays(2);
+        String reservationId = createAndAssertReservation(email, arrivalDate.toString(), departureDate.toString());
+
         UpdateReservationRequest updateReservationRequest = new UpdateReservationRequest("John Smith", email,
-                LocalDate.parse(arrivalDate), LocalDate.parse(departureDate));
+                arrivalDate.plusDays(1), departureDate.plusDays(1));
         HttpEntity<UpdateReservationRequest> updateHttpEntity = new HttpEntity<>(updateReservationRequest);
 
         ResponseEntity<String> updateReservationResponse = template.exchange(String.format("/v1/reservation/%s",
                 reservationId), HttpMethod.PATCH, updateHttpEntity, String.class);
 
         assertThat(updateReservationResponse.getStatusCode()).isEqualTo(HttpStatusCode.valueOf(200));
-        getAndAssertReservation(reservationId, email, arrivalDate, departureDate);
+        getAndAssertReservation(reservationId, email, arrivalDate.plusDays(1).toString(), departureDate.plusDays(1).toString());
+    }
+
+    @Test
+    public void updateReservationThrowsExceptionWhenMoreThan3Days() {
+        final String email = "johnsmith@mail.com";
+        LocalDate arrivalDate = tomorrow().plusDays(11);
+        String reservationId = createAndAssertReservation(email, arrivalDate.toString(), arrivalDate.plusDays(1).toString());
+
+        UpdateReservationRequest updateReservationRequest = new UpdateReservationRequest("John Smith", email,
+                arrivalDate, arrivalDate.plusDays(4));
+        HttpEntity<UpdateReservationRequest> updateHttpEntity = new HttpEntity<>(updateReservationRequest);
+
+        ResponseEntity<String> updateReservationResponse = template.exchange(String.format("/v1/reservation/%s",
+                reservationId), HttpMethod.PATCH, updateHttpEntity, String.class);
+
+        assertThat(updateReservationResponse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(updateReservationResponse.getBody()).contains("Maximum 3 days");
     }
 
     @Test
     public void deleteCreatedReservation() {
         final String email = "johnsmith@mail.com";
-        final String arrivalDate = "2021-06-12";
-        final String departureDate = "2021-06-14";
-        String reservationId = createAndAssertReservation(email, arrivalDate, departureDate);
+        LocalDate arrivalDate = tomorrow().plusDays(13);
+        LocalDate departureDate = arrivalDate.plusDays(2);
+        String reservationId = createAndAssertReservation(email, arrivalDate.toString(), departureDate.toString());
 
         HttpEntity<String> deleteHttpEntity = new HttpEntity<>(email);
         ResponseEntity<String> deleteReservationResponse = template.exchange(String.format("/v1/reservation/%s?email=%s", reservationId, email),
                 HttpMethod.DELETE, deleteHttpEntity, String.class);
 
         assertThat(deleteReservationResponse.getStatusCode()).isEqualTo(HttpStatusCode.valueOf(200));
-        getAndAssertAvailability(LocalDate.parse(arrivalDate), LocalDate.parse(departureDate));
+        getAndAssertAvailability(arrivalDate, departureDate);
     }
 
     @Test
@@ -144,11 +185,14 @@ public class ReservationApiIntegTest {
         AtomicInteger conflictResponseCount = new AtomicInteger();
         ExecutorService service = Executors.newFixedThreadPool(numberOfThreads);
         CountDownLatch latch = new CountDownLatch(numberOfThreads);
+        LocalDate arrivalDate = tomorrow().plusDays(20);
+        LocalDate departureDate = arrivalDate.plusDays(2);
+
         for (int i = 0; i < numberOfThreads; i++) {
             final String email = String.format("johnsmith%s@mail.com", i);
             service.execute(() -> {
                 CreateReservationRequest createReservationRequest = new CreateReservationRequest("John Smith", email,
-                        LocalDate.parse("2021-10-01"), LocalDate.parse("2021-10-03"));
+                        arrivalDate, departureDate);
                 ResponseEntity<String> createReservationResponse = template.postForEntity("/v1/reservation", createReservationRequest, String.class);
                 if (createReservationResponse.getStatusCode() == HttpStatus.CREATED) {
                     okResponseCount.getAndIncrement();
@@ -161,6 +205,10 @@ public class ReservationApiIntegTest {
         latch.await();
         assertThat(okResponseCount.get()).isEqualTo(1);
         assertThat(conflictResponseCount.get()).isEqualTo(numberOfThreads - 1);
+    }
+
+    private LocalDate tomorrow() {
+        return LocalDate.now().plusDays(1);
     }
 
     private String createAndAssertReservation(final String email, final String arrivalDate, final String departureDate) {

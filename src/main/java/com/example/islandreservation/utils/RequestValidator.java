@@ -16,22 +16,28 @@ public class RequestValidator {
     }
 
     public static void validateCreateReservationRequest(final CreateReservationRequest createReservationRequest) {
-        if (createReservationRequest.getDepartureDate().compareTo(createReservationRequest.getArrivalDate()) < 0) {
-            throw new InvalidRequestException("End date cannot be earlier than start date");
-        }
-        if (DAYS.between(createReservationRequest.getArrivalDate(), createReservationRequest.getDepartureDate()) > 3) {
-            throw new InvalidRequestException("Maximum 3 days reservation allowed");
-        }
-        // TODO Verify email
+        validateReservationDates(createReservationRequest.getArrivalDate(), createReservationRequest.getDepartureDate());
     }
 
     public static void validateUpdateReservationRequest(final UpdateReservationRequest updateReservationRequest) {
-        if (updateReservationRequest.getDepartureDate().compareTo(updateReservationRequest.getArrivalDate()) < 0) {
+        validateReservationDates(updateReservationRequest.getArrivalDate(), updateReservationRequest.getDepartureDate());
+    }
+
+    private static void validateReservationDates(final LocalDate arrivalDate, final LocalDate departureDate) {
+        if (departureDate.compareTo(arrivalDate) < 0) {
             throw new InvalidRequestException("End date cannot be earlier than start date");
         }
-        if (DAYS.between(updateReservationRequest.getDepartureDate(), updateReservationRequest.getArrivalDate()) > 3) {
+
+        if (DAYS.between(arrivalDate, departureDate) > 3) {
             throw new InvalidRequestException("Maximum 3 days reservation allowed");
         }
-        // TODO Verify email
+
+        LocalDate now = LocalDate.now();
+        LocalDate minArrivalDate = now.plusDays(1);
+        LocalDate maxArrivalDate = now.plusMonths(1);
+
+        if (arrivalDate.isBefore(minArrivalDate) || arrivalDate.isAfter(maxArrivalDate)) {
+            throw new InvalidRequestException("Arrival date must be between tomorrow and one month from today");
+        }
     }
 }
